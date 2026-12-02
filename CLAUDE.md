@@ -989,6 +989,18 @@ These assets are flagged `not_capitalised` in `asset_nbv` and excluded from ever
 
 Added per direct request, to identify the gap between `DQ-AB-X03` (active asset, no postings in `asset_balances`) and `DQ-AD-X02` (active asset, no row in `asset_depreciation`). On real HoC data X03 was 22 higher than X02. Assets missing both appear in both counts and cancel out, so `X03 − X02 = (book but no postings) − (postings but no book)`. The difference is a net figure, not the size of either group. X05 lists the first group directly: `asset_master` status `N`, `asset_id` in `asset_depreciation`, not in `asset_balances`. It matches on `asset_id` across both houses, the same as X02 and X03, so the three reconcile exactly. `X03 − X02 = X05 − (postings but no book)` was verified on dummy data for both houses. The ID `DQ-AB-X04` was skipped because an old, removed check used it (`sql/asset_balances.sql`, plus a stale banner in `app.py`). The drill-down is one row per asset, showing its depreciation books and methods. It sits before the `for_export` shortcut, so exports match the modal.
 
+### HoC asset team review register (December 2026)
+
+The HoC asset team reviewed every failing CA asset and recorded an outcome per asset + test; Tom added a `TL Action` column (Clear / Remain / Exclude). The register is `data/assets/asset_rules_HoC.csv` (or `.xlsx`; newer wins). It's gitignored, so the live copy is dropped into `data/assets/` on the Parliament laptop. Logic lives in `dashboard/core/asset_review.py` (hashed into `_engine_sig()`; the register's content is also folded into each asset check's cache signature, so editing it reruns them). HoC only. Test IDs are normalised (`DQ-Af_X01` → `DQ-AF-X01`), and the ID column is matched whether a drill-down calls it `asset_id` or `Asset`.
+
+Decisions agreed with the user:
+- **Exclude = the whole asset is out of scope.** One Exclude line drops the asset from every HoC asset table at load (`apply_asset_review`, after `_apply_asset_client_scope` and before `build_asset_nbv`), so it leaves every test and the NBV figures.
+- **Remain = accepted, scored separately.** `dq_results` gains `accepted`, `open_failing` and `cleared_failing`. `failing` stays the total flagged, so the drill-down row count still matches. `error_rate`, `pass_rate`, `passing` and `rag` use the open failures only (`failing − accepted`).
+- **Clear = nothing hidden.** If a cleared asset still fails, it stays open and is counted in `cleared_failing`, so the fix can be chased.
+- Any other TL Action value (e.g. `?`) counts as not reviewed.
+
+Where it shows: a "HoC Asset Team Review" card on the Assets tab (excluded assets, accepted count, cleared-but-still-failing count); the modal sidebar ("X open of Y flagged" plus the accepted and cleared lines); `review_outcome` / `review_comment` / `reviewer` columns in drill-downs and exports (`get_failing_records` wraps `_get_failing_records`); and tracker/full-export columns when any review applies. Verified on dummy data with a planted register only; the real register's IDs don't match dummy assets.
+
 **Asset check review (October 2026)** — still to decide, kept for now:
 - `DQ-AB-K02` / `DQ-AB-K03` (disposal / depreciation without capitalisation): look for a `CA`/`OS` row, so assets that arrived by transfer, regroup or category change (`TF`/`TT`, `RF`/`RT`, `NF`/`NT`) will be flagged despite having a value. An NBV-based replacement would be "depreciation posted but nothing in the cost/valuation account".
 - `DQ-AB-C01`–`C04`, `V03`, `X01`, `X02`, `DQ-AM-R01` count rows in `asset_balances`, which is now one row per account with both sides of each posting, so counts rise without any change in data quality.

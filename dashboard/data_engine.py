@@ -21,6 +21,7 @@ from dashboard.core.rules.atamis_rules import get_atamis_checks
 from dashboard.core.rules.budget_rules import get_budget_checks
 from dashboard.core.rules.project_rules import get_project_checks
 from dashboard.core import projects as _projects_mod
+from dashboard.core import asset_review as _asset_review
 from dashboard.core.rules import formats as _formats_mod
 from dashboard.core.projects import (
     build_project_frames, project_population, project_evidence,
@@ -734,6 +735,8 @@ def _engine_sig() -> str:
                 + _inspect.getsource(nbv_population)
                 + _inspect.getsource(_apply_asset_client_scope)
                 + repr((AssetConfig.HOC_CLIENTS, AssetConfig.HOL_CLIENTS, AssetConfig.TABLES))
+                # HoC asset team review register: exclusions and accepted/cleared split
+                + _inspect.getsource(_asset_review)
                 # Projects frames and populations are built outside run_dq_analysis
                 + _inspect.getsource(_projects_mod)
                 # Shared identifier formats (company number) used inside rule lambdas
@@ -1154,6 +1157,11 @@ def load_data(tab=None):
 
     _apply_asset_client_scope(frames)
 
+    # HoC asset team review register: drops excluded assets from every asset
+    # table, so it must run before the NBV frames are built.
+    if any(t in frames for t in AssetConfig.TABLES):
+        _asset_review.apply_asset_review(frames, AssetConfig.TABLES)
+
     # Derived NBV frames (HoC only) — rebuilt every load, never pickled, same
     # as unit4_contract_refs.
     if 'asset_balances' in frames:
@@ -1202,7 +1210,9 @@ def run_dq_analysis(frames, tab=None):
     # Engine sig: hash of run_dq_analysis source only.  Editing get_failing_records
     # or get_check_columns won't change this, so those edits don't bust the cache.
     esig = _engine_sig()
-    
+    review = frames.get(_asset_review.FRAME_KEY)
+    review_sig = _asset_review.review_signature(review)
+
     n_hit = n_miss = 0
     for check_tuple in checks:
         check_id, scope_id, obj, dim, sev, desc, intent, rem, table, joined_table, logic, filter_func = check_tuple
@@ -1211,6 +1221,11 @@ def run_dq_analysis(frames, tab=None):
 
         df_table = frames[table]
         sig       = _chk_sig(check_tuple)
+        if table in _asset_review.REVIEW_TABLES:
+            # Asset results depend on the review register too (exclusions and
+            # the accepted split), which isn't a pickled frame — fold its
+            # content into the signature so editing the register reruns them.
+            sig = _hashlib.md5(f'{sig}|{review_sig}'.encode()).hexdigest()[:12]
         rel_fps   = [_cache_path(table)]
         if joined_table and joined_table in frames:
             rel_fps.append(_cache_path(joined_table))
@@ -1396,9 +1411,18 @@ def run_dq_analysis(frames, tab=None):
             except Exception as e:
                 print(f"Error running check {check_id} for {house}: {e}")
                 failing = 0
-            
-            passing = total - failing
-            error_rate = round((failing / total * 100), 1) if total > 0 else 0.0
+                failing_df = h_df.iloc[0:0]
+
+            # HoC asset review split: failures the asset team explained (TL
+            # action Remain) are "accepted" — still counted in `failing` so the
+            # drill-down matches, but RAG and error rate use the open ones only.
+            accepted = cleared_failing = 0
+            if table in _asset_review.REVIEW_TABLES and house == _asset_review.REVIEW_HOUSE:
+                accepted, cleared_failing = _asset_review.split_failing(review, check_id, failing_df)
+            open_failing = failing - accepted
+
+            passing = total - open_failing
+            error_rate = round((open_failing / total * 100), 1) if total > 0 else 0.0
             pass_rate = round(100.0 - error_rate, 1)
             green_t, amber_t = RAG_THRESHOLDS.get(sev, (5, 15))
             rag = 'Green' if error_rate <= green_t else ('Amber' if error_rate <= amber_t else 'Red')
@@ -1414,6 +1438,9 @@ def run_dq_analysis(frames, tab=None):
                 'intent': intent,
                 'total': int(total),
                 'failing': int(failing),
+                'accepted': int(accepted),
+                'open_failing': int(open_failing),
+                'cleared_failing': int(cleared_failing),
                 'passing': int(passing),
                 'error_rate': error_rate,
                 'pass_rate': pass_rate,
@@ -1430,7 +1457,14 @@ def run_dq_analysis(frames, tab=None):
 
     if n_hit or n_miss:
         print(f"  DQ analysis: {n_hit} cached, {n_miss} recomputed")
-    return pd.DataFrame(results)
+    out = pd.DataFrame(results)
+    if not out.empty:
+        for col in ('accepted', 'cleared_failing'):
+            out[col] = out[col].fillna(0).astype(int) if col in out.columns else 0
+        if 'open_failing' not in out.columns:
+            out['open_failing'] = out['failing']
+        out['open_failing'] = out['open_failing'].fillna(out['failing']).astype(int)
+    return out
 
 def get_check_columns():
     """Returns a map of check_id to the columns relevant for that check."""
@@ -1755,6 +1789,19 @@ def get_check_columns():
     }
 
 def get_failing_records(check_id, house, frames, base_cols=None, for_export=False):
+    """Retrieves the actual failing records for a specific check and house with enriched context.
+
+    HoC asset checks also get the asset team's review outcome, comment and
+    reviewer for each record (see core/asset_review.py)."""
+    df = _get_failing_records(check_id, house, frames, base_cols=base_cols, for_export=for_export)
+    if house == _asset_review.REVIEW_HOUSE and isinstance(df, pd.DataFrame):
+        check = next((c for c in get_dq_checks() if c[0] == check_id), None)
+        if check and check[8] in _asset_review.REVIEW_TABLES:
+            df = _asset_review.annotate(df, frames.get(_asset_review.FRAME_KEY), check_id)
+    return df
+
+
+def _get_failing_records(check_id, house, frames, base_cols=None, for_export=False):
     """Retrieves the actual failing records for a specific check and house with enriched context."""
     checks = get_dq_checks()
     check = next((c for c in checks if c[0] == check_id), None)

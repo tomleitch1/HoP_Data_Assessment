@@ -1,8 +1,9 @@
-from dash import html
+from dash import html, dash_table
 import pandas as pd
 from dashboard.shared.dimensions import render_dimension_scorecard, render_dimension_grid, render_dimensions_table
 from dashboard.core.theme import UI, HOUSE_HEX, DISPLAY_FONT
 from dashboard.tabs.assets_nbv import render_nbv_section
+from dashboard.core import asset_review as _asset_review
 
 # ── Design tokens (warm amber) ─────────────────────────────────────────────────
 _HDR     = '#1f1a0f'
@@ -439,6 +440,72 @@ def _dq_section_header():
     ])
 
 
+# ── HoC asset team review ──────────────────────────────────────────────────────
+
+def _review_stat(value, label, color):
+    return html.Div(style={'flex': '1', 'minWidth': '150px', 'padding': '12px 14px',
+                           'background': '#faf8f2', 'borderRadius': '8px',
+                           'border': f'1px solid {_BAR_BG}'}, children=[
+        html.Div(f'{value:,}', style={'fontSize': '22px', 'fontWeight': '800', 'color': color,
+                                       'fontFamily': DISPLAY_FONT, 'lineHeight': '1.1'}),
+        html.Div(label, style={'fontSize': '11px', 'color': UI['text_secondary'], 'marginTop': '4px'}),
+    ])
+
+
+def _render_review_section(frames, dq_results):
+    """Summary of the HoC asset team review register (core/asset_review.py).
+    Hidden when no register is loaded."""
+    review = frames.get(_asset_review.FRAME_KEY)
+    if review is None or review.empty:
+        return html.Div()
+    excluded = frames.get(_asset_review.EXCLUDED_FRAME_KEY, pd.DataFrame())
+    hoc = dq_results[dq_results['house'] == _asset_review.REVIEW_HOUSE] if not dq_results.empty else dq_results
+    accepted = int(hoc['accepted'].sum()) if 'accepted' in hoc else 0
+    cleared = int(hoc['cleared_failing'].sum()) if 'cleared_failing' in hoc else 0
+    n_present = int(excluded['in_current_extract'].sum()) if not excluded.empty else 0
+
+    tbl = excluded.assign(in_current_extract=excluded['in_current_extract'].map({True: 'Yes', False: 'No'}))         if not excluded.empty else excluded
+    excl_table = dash_table.DataTable(
+        columns=[{'name': n, 'id': i} for i, n in [
+            ('asset_id', 'Asset'), ('tests', 'Tests'), ('comment', 'Asset team comment'),
+            ('reviewer', 'Reviewer'), ('in_current_extract', 'In this extract')]],
+        data=tbl.to_dict('records'),
+        sort_action='native', filter_action='native', page_size=15,
+        style_cell={'textAlign': 'left', 'padding': '8px', 'fontFamily': 'Poppins', 'fontSize': '11px',
+                    'whiteSpace': 'normal', 'height': 'auto', 'maxWidth': '420px'},
+        style_header={'backgroundColor': _HDR, 'color': _SEQ_TXT, 'fontWeight': '700'},
+    )
+
+    return html.Div(style={'marginBottom': '28px', 'background': _BODY_BG, 'borderRadius': '12px',
+                           'border': f'1px solid {UI["border"]}', 'overflow': 'hidden'}, children=[
+        html.Div(style={'background': _HDR, 'padding': '12px 18px', 'display': 'flex',
+                        'alignItems': 'baseline', 'gap': '10px'}, children=[
+            html.Div('HoC Asset Team Review', style={'color': _SEQ_TXT, 'fontWeight': '800', 'fontSize': '13px',
+                                                   'textTransform': 'uppercase', 'letterSpacing': '0.02em'}),
+            html.Div(f'{len(review):,} asset/test outcomes loaded from {_asset_review.REVIEW_BASENAME}',
+                     style={'color': _AST_TXT, 'fontSize': '11px'}),
+        ]),
+        html.Div(style={'padding': '16px 18px'}, children=[
+            html.Div(style={'display': 'flex', 'gap': '12px', 'flexWrap': 'wrap'}, children=[
+                _review_stat(len(excluded), f'assets excluded from scope ({n_present} in this extract)', '#7a6030'),
+                _review_stat(accepted, 'failing records accepted (Remain), not scored in RAG', '#64748B'),
+                _review_stat(cleared, 'records marked Clear but still failing', '#c0392b' if cleared else '#1a7a4a'),
+            ]),
+            html.Div('Excluded assets are removed from every HoC asset test and from the NBV figures. '
+                     'Accepted records still appear in the drill-downs with the asset team comment, but the '
+                     'error rate and RAG are based on the open failures only. Records the asset team marked '
+                     'Clear are not hidden: if they still fail, the fix needs chasing.',
+                     style={'fontSize': '11px', 'color': UI['text_secondary'], 'margin': '12px 0'}),
+            html.Details([
+                html.Summary(f'Show the {len(excluded)} excluded assets',
+                             style={'cursor': 'pointer', 'fontSize': '12px', 'fontWeight': '600',
+                                    'color': UI['text_primary']}),
+                html.Div(excl_table, style={'marginTop': '10px'}),
+            ]) if not excluded.empty else html.Div(),
+        ]),
+    ])
+
+
 # ── Tab entry point ────────────────────────────────────────────────────────────
 
 def render_tab(dq_results, frames):
@@ -448,6 +515,7 @@ def render_tab(dq_results, frames):
     other_dq = dq_results[~is_nbv] if not dq_results.empty else dq_results
     return html.Div([
         _render_intro(intro_data),
+        _render_review_section(frames, dq_results),
         render_nbv_section(frames, nbv_dq),
         _dq_section_header(),
         render_dimension_scorecard(other_dq),

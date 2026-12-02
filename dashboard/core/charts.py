@@ -182,7 +182,7 @@ def dimension_bar(dq: pd.DataFrame) -> go.Figure:
 
     agg = (
         scored.groupby('dimension')
-        .apply(lambda g: (g['total'] - g['failing']).sum() / g['total'].sum() * 100
+        .apply(lambda g: (g['total'] - g.get('open_failing', g['failing'])).sum() / g['total'].sum() * 100
                if g['total'].sum() > 0 else 0.0)
         .reset_index(name='pass_rate')
         .sort_values('pass_rate')

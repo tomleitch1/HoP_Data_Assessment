@@ -146,6 +146,10 @@ def make_tracker(tab_key: str, house: str, dq_results: pd.DataFrame, out_dir: st
 
     df = df.sort_values(['scope_id', 'severity', 'check_id'])
 
+    # HoC asset team review split (core/asset_review.py) — only shown when it applies
+    show_review = bool(df.get('accepted', pd.Series(dtype=int)).sum()
+                       or df.get('cleared_failing', pd.Series(dtype=int)).sum())
+
     rows = []
     for _, row in df.iterrows():
         rows.append({
@@ -154,6 +158,10 @@ def make_tracker(tab_key: str, house: str, dq_results: pd.DataFrame, out_dir: st
             'Dimension':                       row['dimension'],
             'Severity':                        row['severity'],
             'Failing Records':                 int(row['failing']),
+            **({'Accepted by Asset Team':      int(row.get('accepted', 0)),
+                'Open Failing':                int(row.get('open_failing', row['failing'])),
+                'Cleared but Still Failing':   int(row.get('cleared_failing', 0))}
+               if show_review else {}),
             'Total Assessed':                  int(row['total']),
             'Error Rate':                      f"{row['error_rate']:.1f}%",
             'RAG':                             row['rag'],

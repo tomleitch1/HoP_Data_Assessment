@@ -564,6 +564,11 @@ def handle_modal_logic(chart_clicks, table_cells, tables_data):
     # rather than len(df) which can be inflated by dimension-split rows.
     failing   = int(row['failing'])
     assessed  = int(row['total'])
+    # HoC asset team review: accepted (Remain) failures don't count towards
+    # the error rate / RAG, so the bar shows the open ones.
+    accepted  = int(row.get('accepted', 0) or 0) if pd.notna(row.get('accepted', 0)) else 0
+    cleared_failing = int(row.get('cleared_failing', 0) or 0) if pd.notna(row.get('cleared_failing', 0)) else 0
+    open_failing = failing - accepted
 
     # ── HELPERS ──
     def _divider():
@@ -598,7 +603,7 @@ def handle_modal_logic(chart_clicks, table_cells, tables_data):
             *([extra] if extra else []),
         ])
 
-    error_pct = (failing / assessed * 100) if assessed > 0 else 0
+    error_pct = (open_failing / assessed * 100) if assessed > 0 else 0
     thresholds = RAG_THRESHOLDS.get(row.get('severity', 'Medium'), (5, 15))
 
     left_sidebar = html.Div(style={
@@ -657,20 +662,35 @@ def handle_modal_logic(chart_clicks, table_cells, tables_data):
                     'height': '100%',
                     'width': f'{error_pct:.1f}%',
                     'background': rag_color, 'borderRadius': '6px',
-                    'minWidth': '2px' if failing > 0 else '0',
+                    'minWidth': '2px' if open_failing > 0 else '0',
                 }),
             ]),
             html.Div(style={
                 'display': 'flex', 'justifyContent': 'space-between',
                 'marginTop': '6px', 'paddingLeft': '2px', 'paddingRight': '2px',
             }, children=[
-                html.Span(f'{failing:,} flagged', style={
+                html.Span(f'{failing:,} flagged' if not accepted else f'{open_failing:,} open of {failing:,} flagged', style={
                     'fontSize': '11px', 'fontWeight': '600', 'color': rag_color,
                 }),
                 html.Span(f'{error_pct:.1f}%', style={
                     'fontSize': '11px', 'fontWeight': '600', 'color': '#94A3B8',
                 }),
             ]),
+            *([html.Div(style={
+                'marginTop': '10px', 'paddingTop': '10px', 'borderTop': '1px solid #ede9f8',
+                'display': 'flex', 'flexDirection': 'column', 'gap': '4px',
+            }, children=[
+                html.Div(style={'display': 'flex', 'alignItems': 'center', 'gap': '6px'}, children=[
+                    DashIconify(icon='lucide:check-circle-2', width=12, color='#64748B'),
+                    html.Span(f'{accepted:,} accepted by asset team review (Remain)', style={
+                        'fontSize': '11px', 'fontWeight': '600', 'color': '#64748B'}),
+                ]) if accepted else None,
+                html.Div(style={'display': 'flex', 'alignItems': 'center', 'gap': '6px'}, children=[
+                    DashIconify(icon='lucide:alert-circle', width=12, color='#c0392b'),
+                    html.Span(f'{cleared_failing:,} marked Clear by asset team but still failing', style={
+                        'fontSize': '11px', 'fontWeight': '600', 'color': '#c0392b'}),
+                ]) if cleared_failing else None,
+            ])] if (accepted or cleared_failing) else []),
         ]),
 
         # ── RAG threshold card (full width) ──
@@ -798,7 +818,9 @@ def handle_modal_logic(chart_clicks, table_cells, tables_data):
     is_prefixed = any(any(p in c for p in prefixed_tables) for c in df.columns)
 
     if not is_xhouse and not is_prefixed:
-        key_fields = ['asset_id', 'apar_id', 'account', 'voucher_no', 'client', 'sequence_no', 'status', 'BRIDGE_Asset_Group']
+        key_fields = ['asset_id', 'apar_id', 'account', 'voucher_no', 'client', 'sequence_no', 'status', 'BRIDGE_Asset_Group',
+                      # HoC asset team review outcome (only present on HoC asset checks)
+                      'review_outcome', 'review_comment', 'reviewer']
         if table_name == 'apodetail':
             # Standard financial fields always shown for PO line checks, so the
             # reviewer can assess the full amount/receipt/match/invoice picture
