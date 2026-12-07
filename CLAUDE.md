@@ -993,6 +993,8 @@ Added per direct request, to identify the gap between `DQ-AB-X03` (active asset,
 
 The HoC asset team reviewed every failing CA asset and recorded an outcome per asset + test; Tom added a `TL Action` column (Clear / Remain / Exclude). The register is `data/assets/asset_rules_HoC.csv` (or `.xlsx`; newer wins). It's gitignored, so the live copy is dropped into `data/assets/` on the Parliament laptop. Logic lives in `dashboard/core/asset_review.py` (hashed into `_engine_sig()`; the register's content is also folded into each asset check's cache signature, so editing it reruns them). HoC only. Test IDs are normalised (`DQ-Af_X01` → `DQ-AF-X01`), and the ID column is matched whether a drill-down calls it `asset_id` or `Asset`.
 
+**Only applied to a versioned run** (`python run_dashboard.py assets v2`). The plain run is the "before" baseline with no review applied, so before (v1 extract, no register) and after (v2 extract + register) can be compared side by side.
+
 Decisions agreed with the user:
 - **Exclude = the whole asset is out of scope.** One Exclude line drops the asset from every HoC asset table at load (`apply_asset_review`, after `_apply_asset_client_scope` and before `build_asset_nbv`), so it leaves every test and the NBV figures.
 - **Remain = accepted, scored separately.** `dq_results` gains `accepted`, `open_failing` and `cleared_failing`. `failing` stays the total flagged, so the drill-down row count still matches. `error_rate`, `pass_rate`, `passing` and `rag` use the open failures only (`failing − accepted`).

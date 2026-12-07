@@ -1158,9 +1158,13 @@ def load_data(tab=None):
     _apply_asset_client_scope(frames)
 
     # HoC asset team review register: drops excluded assets from every asset
-    # table, so it must run before the NBV frames are built.
-    if any(t in frames for t in AssetConfig.TABLES):
+    # table, so it must run before the NBV frames are built. Only applied to a
+    # versioned run (e.g. v2): the plain run is the "before" baseline, with no
+    # review applied, so the two can be compared.
+    if _version and any(t in frames for t in AssetConfig.TABLES):
         _asset_review.apply_asset_review(frames, AssetConfig.TABLES)
+    elif any(t in frames for t in AssetConfig.TABLES):
+        print("  Asset review: not applied (baseline run; pass v2 to apply it)")
 
     # Derived NBV frames (HoC only) — rebuilt every load, never pickled, same
     # as unit4_contract_refs.
