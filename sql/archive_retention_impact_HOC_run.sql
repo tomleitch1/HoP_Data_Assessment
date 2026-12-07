@@ -56,8 +56,12 @@
      Result 1 (summary): one row per table. rows_beyond = rows that would
        go under the rule. date_basis shows which column was used. Any
        missing table or column shows as a note, not a failure.
-     Result 2 (profile): rows per table per financial year, with the part
-       beyond retention. Pivot in Excel for a chart.
+     Result 2 (profile): rows per table per financial year. status says
+       whether that year is kept, beyond retention, or partly beyond (e.g.
+       closed POs go but live POs from the same year are kept).
+     Financial year comes from the date column in Result 1's date_basis:
+       a date is shifted back 3 months (April-March year); a YYYYPP period
+       is divided by 100. FY2025/26 = 1 Apr 2025 to 31 Mar 2026.
 
    Read-only. Uses NOLOCK. Each table is scanned once (agltransact may take
    a few minutes).
@@ -170,7 +174,7 @@ VALUES
  'Of which on asset accounts (1xx00, 1xx15, 70000)', 'CA,CM', 1,
  'period before cutoff'),
 
-('Suppliers (AP)', 'asuheader', '6+1 years since last used; active kept', 'Would go', 6,
+('Suppliers (AP)', 'asuheader', '6+1 years since last used; active kept', 'Older data not retained', 6,
  'last_update', NULL, NULL,
  NULL, N't.status <> ''N'' AND k.apar_id IS NULL',
  N'LEFT JOIN #supplier_keep k ON k.client = t.client AND k.apar_id = t.apar_id',
@@ -182,12 +186,12 @@ VALUES
  NULL, NULL, NULL, NULL, NULL, 'CA,CM', 1,
  'open item dated before 6+1 cutoff'),
 
-('Suppliers (AP)', 'asuhistr', '20 years', 'Would go', 20,
+('Suppliers (AP)', 'asuhistr', '20 years', 'Older data not retained', 20,
  'voucher_date,trans_date', N'ABS(t.amount)', 'Gross amount (£)',
  NULL, NULL, NULL, NULL, NULL, 'CA,CM', 1,
  'voucher date before cutoff'),
 
-('Customers (AR)', 'acuheader', '3+1 years', 'Would go', 3,
+('Customers (AR)', 'acuheader', '3+1 years', 'Older data not retained', 3,
  'last_update', NULL, NULL,
  NULL, N't.status <> ''N'' AND k.apar_id IS NULL',
  N'LEFT JOIN #customer_keep k ON k.client = t.client AND k.apar_id = t.apar_id',
@@ -199,68 +203,68 @@ VALUES
  NULL, NULL, NULL, NULL, NULL, 'CA,CM', 1,
  'open item dated before 6+1 cutoff'),
 
-('Customers (AR)', 'acuhistr', '6+1 years', 'Would go', 6,
+('Customers (AR)', 'acuhistr', '6+1 years', 'Older data not retained', 6,
  'voucher_date,trans_date', N'ABS(t.amount)', 'Gross amount (£)',
  NULL, NULL, NULL, NULL, NULL, 'CA,CM', 1,
  'voucher date before cutoff'),
 
-('Purchasing', 'apoheader', '6+1 years (indefinite for live POs)', 'Would go', 6,
+('Purchasing', 'apoheader', '6+1 years (indefinite for live POs)', 'Older data not retained', 6,
  'order_date,voucher_date', NULL, NULL,
  N't.status IN (''F'',''C'',''T'')', NULL, NULL, NULL, NULL, 'CA,CM', 1,
  'closed PO (F/C/T) ordered before cutoff'),
 
-('Purchasing', 'apodetail', '6+1 years (indefinite for live POs)', 'Would go', 6,
+('Purchasing', 'apodetail', '6+1 years (indefinite for live POs)', 'Older data not retained', 6,
  'order_date,deliv_date', N't.amount', 'Line value (£)',
  N'p.order_id IS NOT NULL', NULL,
  N'LEFT JOIN #po_closed p ON p.client = t.client AND p.order_id = CAST(t.order_id AS varchar(50))',
  NULL, NULL, 'CA,CM', 1,
  'line on a closed PO, ordered before cutoff'),
 
-('Purchasing', 'algdelivery', '6+1 years (indefinite for live POs)', 'Would go', 6,
+('Purchasing', 'algdelivery', '6+1 years (indefinite for live POs)', 'Older data not retained', 6,
  'deliv_date,trans_date,voucher_date,order_date,period,last_update', NULL, NULL,
  NULL, NULL, NULL, NULL, NULL, 'CA,CM', 1,
  'dated before cutoff (live POs not excluded)'),
 
-('Budgets', 'apltransact', '6+1 years', 'Would go', 6,
+('Budgets', 'apltransact', '6+1 years', 'Older data not retained', 6,
  'period', NULL, NULL,
  NULL, NULL, NULL, NULL, NULL, 'CA,CM', 1,
  'period before cutoff'),
 
-('Budgets', 'aagfunds', '6+1 years', 'Would go', 6,
+('Budgets', 'aagfunds', '6+1 years', 'Older data not retained', 6,
  'period,trans_date,voucher_date,date_from,last_update', NULL, NULL,
  NULL, NULL, NULL, NULL, NULL, 'CA,CM', 1,
  'dated before cutoff'),
 
-('Fixed Assets', 'aatasset', '6+1 years of closed assets', 'Would go', 6,
+('Fixed Assets', 'aatasset', '6+1 years of closed assets', 'Older data not retained', 6,
  'cap_date_from,date_from,last_update', NULL, NULL,
  NULL, N'd.asset_id IS NOT NULL',
  N'LEFT JOIN #asset_delete d ON d.client = t.client AND d.asset_id = t.asset_id',
  NULL, NULL, 'CA', 0,
  'closed, no asset transaction since cutoff'),
 
-('Fixed Assets', 'aattrans', '6+1 years (full history for L&B and heritage)', 'Would go (overstated - L&B/heritage not split out)', 6,
+('Fixed Assets', 'aattrans', '6+1 years (full history for L&B and heritage)', 'Older data not retained (overstated - L&B/heritage not split out)', 6,
  'trans_date,period', N'CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END', 'Debits (£)',
  NULL, NULL, NULL, NULL, NULL, 'CA', 1,
  'transaction dated before cutoff'),
 
-('Fixed Assets', 'aatassetbook', '6+1 years (full history for L&B and heritage)', 'Would go', 6,
+('Fixed Assets', 'aatassetbook', '6+1 years (full history for L&B and heritage)', 'Older data not retained', 6,
  'last_update', NULL, NULL,
  NULL, N'd.asset_id IS NOT NULL',
  N'LEFT JOIN #asset_delete d ON d.client = t.client AND d.asset_id = t.asset_id',
  NULL, NULL, 'CA', 0,
  'book rows for closed assets that would go'),
 
-('Expenses', 'attheader', '6+1 years', 'Would go', 6,
+('Expenses', 'attheader', '6+1 years', 'Older data not retained', 6,
  'voucher_date,trans_date,date_from,period,last_update', NULL, NULL,
  NULL, NULL, NULL, NULL, NULL, 'CA,CM', 1,
  'dated before cutoff'),
 
-('Expenses', 'attdetail', '6+1 years', 'Would go', 6,
+('Expenses', 'attdetail', '6+1 years', 'Older data not retained', 6,
  'voucher_date,trans_date,date_from,period,last_update', NULL, NULL,
  NULL, NULL, NULL, NULL, NULL, 'CA,CM', 1,
  'dated before cutoff'),
 
-('Stock', 'algtrans', '6+1 years', 'Would go', 6,
+('Stock', 'algtrans', '6+1 years', 'Older data not retained', 6,
  'trans_date,voucher_date,period,last_update', NULL, NULL,
  NULL, NULL, NULL, NULL, NULL, 'CA,CM', 1,
  'dated before cutoff');
@@ -424,17 +428,21 @@ ORDER BY ru.seq;
    --------------------------------------------------------------------------- */
 SELECT  ru.area,
         ru.table_name,
-        ru.category,
+        ru.retention,
         CASE WHEN c.fy IS NULL THEN 'No valid date'
              ELSE 'FY' + CAST(c.fy AS varchar(4)) + '/' + RIGHT(CAST(c.fy + 1 AS varchar(4)), 2) END AS financial_year,
+        CASE WHEN SUM(CASE WHEN c.beyond = 1 THEN c.row_count ELSE 0 END) = 0 THEN 'Kept'
+             WHEN SUM(CASE WHEN c.beyond = 0 THEN c.row_count ELSE 0 END) = 0 THEN 'Beyond retention'
+             ELSE 'Part beyond retention' END                          AS status,
         SUM(c.row_count)                                               AS row_count,
+        SUM(CASE WHEN c.beyond = 0 THEN c.row_count ELSE 0 END)        AS rows_kept,
         SUM(CASE WHEN c.beyond = 1 THEN c.row_count ELSE 0 END)        AS rows_beyond,
         ru.value_label,
-        SUM(c.amount_value)                                              AS amount_value,
-        SUM(CASE WHEN c.beyond = 1 THEN c.amount_value END)              AS value_beyond,
+        SUM(c.amount_value)                                            AS amount_value,
+        SUM(CASE WHEN c.beyond = 1 THEN c.amount_value END)            AS value_beyond,
         SUM(CASE WHEN c.beyond = 1 AND c.sub = 1 THEN c.row_count END) AS subset_rows_beyond
 FROM #rules ru
 JOIN #counts c ON c.seq = ru.seq
 WHERE ru.show_profile = 1
-GROUP BY ru.seq, ru.area, ru.table_name, ru.category, c.fy, ru.value_label
+GROUP BY ru.seq, ru.area, ru.table_name, ru.retention, c.fy, ru.value_label
 ORDER BY ru.seq, CASE WHEN c.fy IS NULL THEN 0 ELSE 1 END, c.fy;
