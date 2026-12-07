@@ -34,13 +34,6 @@ def get_asset_checks():
          'depr_percent > 100',
          lambda df: pd.to_numeric(df['depr_percent'], errors='coerce') > 100),
 
-        ('DQ-AG-V05', 19, 'Asset Groups', 'Validity', 'High',
-         'lifetime <= 0 for LNA method',
-         'Finds LNA (net book value divided by lifetime) groups where the useful life is zero or negative. LNA requires a positive lifetime to calculate the periodic depreciation charge.',
-         'Correct lifetime.', 'asset_groups', None,
-         'lifetime <= 0 AND method = LNA',
-         lambda df: (df['depr_method'] == 'LNA') & (pd.to_numeric(df['lifetime'], errors='coerce').fillna(0) <= 0)),
-
         ('DQ-AG-C03', 19, 'Asset Groups', 'Completeness', 'High',
          'depr_percent missing for LNB method',
          'Finds LNB (capitalised amount multiplied by fixed percentage) groups where the depreciation rate is missing or zero. LNB requires a positive depr_percent to calculate the charge. LNB is only used by HoC.',

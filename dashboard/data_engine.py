@@ -1739,7 +1739,6 @@ def get_check_columns():
         'DQ-AG-V02': ['grp_status'],
         'DQ-AG-V03': ['book_status'],
         'DQ-AG-V04': ['depr_percent'],
-        'DQ-AG-V05': ['lifetime', 'depr_method'],
         'DQ-AG-K01': ['book_status', 'grp_status'],
         'DQ-AG-D02': ['asset_group', 'description', 'grp_status', 'depr_method', 'lifetime'],
         'DQ-AG-X01': ['asset_group'],
@@ -2762,15 +2761,6 @@ def _get_failing_records(check_id, house, frames, base_cols=None, for_export=Fal
             'depr_percent': 'ASSET_GROUPS.depr_percent',
         })
         cols = ['ASSET_GROUPS.asset_group', 'ASSET_GROUPS.depr_percent']
-        return failing[[c for c in cols if c in failing.columns]]
-
-    if table == 'asset_groups' and check_id == 'DQ-AG-V05':
-        failing = failing.rename(columns={
-            'asset_group': 'ASSET_GROUPS.asset_group',
-            'depr_method': 'ASSET_GROUPS.depr_method',
-            'lifetime':    'ASSET_GROUPS.lifetime',
-        })
-        cols = ['ASSET_GROUPS.asset_group', 'ASSET_GROUPS.depr_method', 'ASSET_GROUPS.lifetime']
         return failing[[c for c in cols if c in failing.columns]]
 
     if table == 'asset_groups' and check_id == 'DQ-AG-K01':

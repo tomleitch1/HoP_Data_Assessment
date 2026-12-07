@@ -947,7 +947,7 @@ Parliament uses four depreciation method codes across both houses:
 DQ checks updated to reflect confirmed codes (June 2026):
 - `DQ-AD-V04` — tightened to flag `LNA` with `lifetime <= 0` only
 - `DQ-AD-C05` — rewritten: flags `LNB` with `depr_percent <= 0`
-- `DQ-AG-V05` — rewritten: flags `LNA` with `lifetime <= 0` at group level
+- `DQ-AG-V05` — removed December 2026, per direct request (was: `LNA` with `lifetime <= 0` at group level)
 - `DQ-AG-C03` — new: flags `LNB` with `depr_percent <= 0` at group level
 
 Removed as no longer applicable: `DQ-AD-V01`, `DQ-AG-V01` (valid method list was wrong), `DQ-AD-C04` (duplicate of DQ-AD-V04), `DQ-AD-K03` (switch flag referenced BAL which does not exist).
@@ -959,7 +959,7 @@ Removed as no longer applicable: `DQ-AD-V01`, `DQ-AG-V01` (valid method list was
 | `DQ-NBV-*` | Built on the confirmed NBV rule, verified on dummy data only. `DQ-NBV-K03` rests on one real example (`LB1PARLI`). The old `DQ-AB-K04`/`DQ-AB-K05` stubs were removed and replaced by these. |
 | `DQ-AB-K01`, `DQ-AB-K02`, `DQ-AB-K03` | These three are genuinely implemented and live (trans_type presence/pairing logic, not NBV-dependent) — unaffected by the NBV gap |
 | Any future check referencing `ZU` | ZU does not exist in real data |
-| DQ-AD-C05, DQ-AG-C03, DQ-AD-V04, DQ-AG-V05 | Live but unvalidated — depreciation method meanings confirmed, but no real data run yet to verify results are sensible |
+| DQ-AD-C05, DQ-AG-C03, DQ-AD-V04 | Live but unvalidated — depreciation method meanings confirmed, but no real data run yet to verify results are sensible |
 | DQ-MAN-* (any future MAN checks) | lifetime/depr_percent requirements for MAN not yet confirmed |
 
 **Note:** `DQ-AB-V01` (unexpected trans_type) was removed. `DQ-AB-K02` and `DQ-AB-K03` now treat `OS` (historical capitalisation from prior system) as equivalent to `CA` — assets with only an `OS` capitalisation record are no longer flagged.
