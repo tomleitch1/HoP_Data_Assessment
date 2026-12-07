@@ -4,13 +4,17 @@
    HOW TO RUN
      Server:   mdata837
      Database: Agresso_HoC
-     Output:   no file needed - copy the two result grids into the ARDP
-               spreadsheet ("Date of First Data Entry in Unit4" column).
+     Output:   no file needed - copy Result 1 into the "HoC Unit4 (HAIS)
+               Archive Requirements by Table" sheet.
 
-   Tables come from the ARDP Financial Management sheet. Excluded:
-     - aaghocbud (FIN-010) and the financial statements / reports rows
-       (FIN-008, FIN-012), since there's no table to check for those.
-     - FIN-011 (not held in Unit4).
+   Rows match that sheet one for one, in the same order, so Result 1 can
+   be pasted straight alongside it. Rows that aren't Unit4 tables (the
+   Document Archive and the offline budget spreadsheets) are kept as
+   placeholder rows so the order still lines up.
+
+   Reporting Trees has no table name in the sheet. It is checked against
+   aglrelvalue (attribute value relations, which hold the account
+   hierarchies). Confirm that's the right table before relying on it.
 
    CLIENT FILTER
      Only HoC clients CA and CM are counted (CF and others are out of
@@ -35,7 +39,7 @@
        earliest_period_yyyypp    - fiscal period, start-year convention
                                    (e.g. 201301 = April 2013)
        earliest_last_update      - for master tables (asuheader, acuheader,
-                                   aglaccounts, agldimvalue...) this is the
+                                   aatasset...) this is the
                                    earliest SURVIVING edit timestamp, so the
                                    real first entry is earlier. Use the
                                    earliest transaction against them instead.
@@ -54,31 +58,36 @@ IF OBJECT_ID('tempdb..#tables')  IS NOT NULL DROP TABLE #tables;
 IF OBJECT_ID('tempdb..#cols')    IS NOT NULL DROP TABLE #cols;
 IF OBJECT_ID('tempdb..#results') IS NOT NULL DROP TABLE #results;
 
-CREATE TABLE #tables (seq int IDENTITY(1,1), table_name sysname PRIMARY KEY, ardp_refs varchar(100),
-                      clients varchar(100) NOT NULL DEFAULT 'CA,CM');
-INSERT INTO #tables (table_name, ardp_refs) VALUES
-    ('aglaccounts',    'FIN-005'),
-    ('agltransact',    'FIN-005, FIN-006, FIN-007'),
-    ('agldimvalue',    'FIN-005'),
-    ('aglrelvalue',    'FIN-005'),
-    ('atsworkerorder', 'FIN-005'),
-    ('asuheader',      'FIN-006'),
-    ('asutrans',       'FIN-006'),
-    ('asuhistr',       'FIN-006'),
-    ('acuheader',      'FIN-006'),
-    ('acutrans',       'FIN-006, FIN-007'),
-    ('acuhistr',       'FIN-006'),
-    ('apoheader',      'FIN-006'),
-    ('apodetail',      'FIN-006'),
-    ('apoheadhistr',   'FIN-006'),
-    ('apodethistr',    'FIN-006'),
-    ('algdelivery',    'FIN-006'),
-    ('aagfunds',       'FIN-010'),
-    ('apltransact',    'FIN-010'),
-    ('acitransaction', 'FIN-022');
+-- One row per row of the archive requirements sheet, same order.
+-- table_name NULL = not a Unit4 table (placeholder so the paste lines up).
+CREATE TABLE #tables (seq int IDENTITY(1,1) PRIMARY KEY, area varchar(50), sheet_name varchar(100),
+                      table_name sysname NULL, clients varchar(100) NOT NULL DEFAULT 'CA,CM');
+INSERT INTO #tables (area, sheet_name, table_name) VALUES
+    ('General Ledger',          'agltransact',                            'agltransact'),
+    ('General Ledger',          'Reporting Trees',                        'aglrelvalue'),
+    ('Suppliers (AP)',          'asuheader',                              'asuheader'),
+    ('Suppliers (AP)',          'asutrans',                               'asutrans'),
+    ('Suppliers (AP)',          'asuhistr',                               'asuhistr'),
+    ('Customers (AR)',          'acuheader',                              'acuheader'),
+    ('Customers (AR)',          'acutrans',                               'acutrans'),
+    ('Customers (AR)',          'acuhistr',                               'acuhistr'),
+    ('Purchasing and invoices', 'N/A Document Archive',                   NULL),
+    ('Purchasing',              'apoheader',                              'apoheader'),
+    ('Purchasing',              'apodetail',                              'apodetail'),
+    ('Purchasing',              'algdelivery',                            'algdelivery'),
+    ('Budgets',                 'apltransact',                            'apltransact'),
+    ('Budgets',                 'aagfunds',                               'aagfunds'),
+    ('Budgets',                 'Budget analysis spreadsheets (offline)', NULL),
+    ('Fixed Assets',            'aatasset',                               'aatasset'),
+    ('Fixed Assets',            'aattrans',                               'aattrans'),
+    ('Fixed Assets',            'aatassetbook',                           'aatassetbook'),
+    ('Expenses',                'attheader',                              'attheader'),
+    ('Expenses',                'attdetail',                              'attdetail'),
+    ('Stock',                   'algtrans',                               'algtrans');
 
--- Fixed assets are CA only. Covers any asset table added to the list above.
-UPDATE #tables SET clients = 'CA' WHERE table_name LIKE 'aat%';
+-- Fixed assets are CA only (CM is out of scope for assets).
+UPDATE #tables SET clients = 'CA' WHERE area = 'Fixed Assets';
+UPDATE #tables SET clients = '-'  WHERE table_name IS NULL;
 
 CREATE TABLE #cols (column_name sysname PRIMARY KEY, kind varchar(10));
 INSERT INTO #cols (column_name, kind) VALUES
@@ -111,6 +120,7 @@ DECLARE tbl CURSOR LOCAL FAST_FORWARD FOR
     SELECT t.table_name, s.TABLE_SCHEMA, t.clients
     FROM #tables t
     LEFT JOIN INFORMATION_SCHEMA.TABLES s ON s.TABLE_NAME = t.table_name
+    WHERE t.table_name IS NOT NULL
     ORDER BY t.seq;
 
 OPEN tbl;
@@ -193,17 +203,19 @@ CLOSE tbl;
 DEALLOCATE tbl;
 
 -- Result 1: summary, one row per table (paste into the ARDP sheet)
-SELECT  t.ardp_refs,
-        t.table_name,
+SELECT  t.area,
+        t.sheet_name,
+        t.table_name                                                              AS unit4_table,
         t.clients                                                                 AS client_filter,
         MAX(r.total_rows)                                                         AS total_rows,
         CAST(MIN(CASE WHEN r.kind = 'business' THEN r.earliest_date END) AS date) AS earliest_transaction_date,
         MIN(CASE WHEN r.kind = 'period' THEN r.earliest_period END)               AS earliest_period_yyyypp,
         CAST(MIN(CASE WHEN r.kind = 'audit' THEN r.earliest_date END) AS date)    AS earliest_last_update,
-        MAX(r.note)                                                               AS note
+        CASE WHEN t.table_name IS NULL THEN 'Not a Unit4 table'
+             ELSE MAX(r.note) END                                                 AS note
 FROM #tables t
 LEFT JOIN #results r ON r.table_name = t.table_name
-GROUP BY t.seq, t.ardp_refs, t.table_name, t.clients
+GROUP BY t.seq, t.area, t.sheet_name, t.table_name, t.clients
 ORDER BY t.seq;
 
 -- Result 2: detail, one row per table/column
