@@ -52,11 +52,15 @@
 USE Agresso_HoC;
 SET NOCOUNT ON;
 
-DECLARE @date_floor datetime = '19500101';
-
+-- Drop leftovers from an earlier run in its own batch. Otherwise SQL Server
+-- compiles the script against the old #tables and rejects the new columns.
 IF OBJECT_ID('tempdb..#tables')  IS NOT NULL DROP TABLE #tables;
 IF OBJECT_ID('tempdb..#cols')    IS NOT NULL DROP TABLE #cols;
 IF OBJECT_ID('tempdb..#results') IS NOT NULL DROP TABLE #results;
+GO
+
+SET NOCOUNT ON;
+DECLARE @date_floor datetime = '19500101';
 
 -- One row per row of the archive requirements sheet, same order.
 -- table_name NULL = not a Unit4 table (placeholder so the paste lines up).
