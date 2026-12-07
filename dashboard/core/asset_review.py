@@ -203,6 +203,23 @@ def annotate(df: pd.DataFrame, review: pd.DataFrame, check_id: str) -> pd.DataFr
     out[OUTCOME_COL]  = action.map(OUTCOME_LABELS).fillna(NOT_REVIEWED)
     out[COMMENT_COL]  = ids.map(sub['comment']).where(action != '', '').fillna('')
     out[REVIEWER_COL] = ids.map(sub['reviewer']).where(action != '', '').fillna('')
+
+    # Not reviewed for this test, but the asset team reviewed it under another.
+    # Still open for this test (a review only covers the test it was made on);
+    # labelled so it's clear the asset itself has been looked at.
+    other = review[(review['check_id'] != check_id) & (review['action'] != '')]
+    if not other.empty:
+        other = other.sort_values('check_id')
+        by_asset = other.groupby('asset_id').agg(
+            outcome=('check_id', lambda s: ', '.join(
+                f"{c} ({a})" for c, a in zip(s, other.loc[s.index, 'action']))),
+            comment=('check_id', lambda s: ' | '.join(
+                f"{c}: {m}" for c, m in zip(s, other.loc[s.index, 'comment']) if m)),
+            reviewer=('reviewer', lambda s: ', '.join(dict.fromkeys(x for x in s if x))))
+        hit = (action == '') & ids.isin(by_asset.index)
+        out.loc[hit, OUTCOME_COL] = 'Reviewed under another test: ' + ids[hit].map(by_asset['outcome'])
+        out.loc[hit, COMMENT_COL] = ids[hit].map(by_asset['comment'])
+        out.loc[hit, REVIEWER_COL] = ids[hit].map(by_asset['reviewer'])
     # Review columns straight after the asset ID so they're seen first
     pos = list(out.columns).index(id_col) + 1
     order = [c for c in out.columns if c not in REVIEW_COLS]
