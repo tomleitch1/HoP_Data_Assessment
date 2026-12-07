@@ -12,6 +12,13 @@
        (FIN-008, FIN-012), since there's no table to check for those.
      - FIN-011 (not held in Unit4).
 
+   CLIENT FILTER
+     Only HoC clients CA and CM are counted (CF and others are out of
+     scope). Fixed asset tables (aat*) are CA only, since CM is out of
+     scope for assets. Set per table in the clients column of #tables.
+     A table with no client column is read unfiltered and says so in the
+     note.
+
    WHAT IT DOES
      For every table it finds whichever of these columns exist and takes
      the earliest value of each:
@@ -47,7 +54,8 @@ IF OBJECT_ID('tempdb..#tables')  IS NOT NULL DROP TABLE #tables;
 IF OBJECT_ID('tempdb..#cols')    IS NOT NULL DROP TABLE #cols;
 IF OBJECT_ID('tempdb..#results') IS NOT NULL DROP TABLE #results;
 
-CREATE TABLE #tables (seq int IDENTITY(1,1), table_name sysname PRIMARY KEY, ardp_refs varchar(100));
+CREATE TABLE #tables (seq int IDENTITY(1,1), table_name sysname PRIMARY KEY, ardp_refs varchar(100),
+                      clients varchar(100) NOT NULL DEFAULT 'CA,CM');
 INSERT INTO #tables (table_name, ardp_refs) VALUES
     ('aglaccounts',    'FIN-005'),
     ('agltransact',    'FIN-005, FIN-006, FIN-007'),
@@ -68,6 +76,9 @@ INSERT INTO #tables (table_name, ardp_refs) VALUES
     ('aagfunds',       'FIN-010'),
     ('apltransact',    'FIN-010'),
     ('acitransaction', 'FIN-022');
+
+-- Fixed assets are CA only. Covers any asset table added to the list above.
+UPDATE #tables SET clients = 'CA' WHERE table_name LIKE 'aat%';
 
 CREATE TABLE #cols (column_name sysname PRIMARY KEY, kind varchar(10));
 INSERT INTO #cols (column_name, kind) VALUES
@@ -93,16 +104,17 @@ CREATE TABLE #results (
     note             varchar(400)  NULL
 );
 
-DECLARE @table sysname, @schema sysname, @values nvarchar(max), @sql nvarchar(max);
+DECLARE @table sysname, @schema sysname, @clients varchar(100), @values nvarchar(max),
+        @sql nvarchar(max), @where nvarchar(400), @filter_note varchar(100);
 
 DECLARE tbl CURSOR LOCAL FAST_FORWARD FOR
-    SELECT t.table_name, s.TABLE_SCHEMA
+    SELECT t.table_name, s.TABLE_SCHEMA, t.clients
     FROM #tables t
     LEFT JOIN INFORMATION_SCHEMA.TABLES s ON s.TABLE_NAME = t.table_name
     ORDER BY t.seq;
 
 OPEN tbl;
-FETCH NEXT FROM tbl INTO @table, @schema;
+FETCH NEXT FROM tbl INTO @table, @schema, @clients;
 
 WHILE @@FETCH_STATUS = 0
 BEGIN
@@ -129,6 +141,19 @@ BEGIN
           AND c.DATA_TYPE IN ('date','datetime','datetime2','smalldatetime',
                               'int','bigint','smallint','numeric','decimal');
 
+        -- Client filter: only if the table has a client column
+        IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                   WHERE TABLE_SCHEMA = @schema AND TABLE_NAME = @table AND COLUMN_NAME = 'client')
+        BEGIN
+            SET @where = N' WHERE t.client IN (''' + REPLACE(@clients, ',', ''',''') + N''')';
+            SET @filter_note = NULL;
+        END
+        ELSE
+        BEGIN
+            SET @where = N'';
+            SET @filter_note = 'No client column - not filtered by client';
+        END
+
         IF @values IS NULL
             INSERT #results (table_name, note) VALUES (@table, 'No date/period/last_update column found');
         ELSE
@@ -140,19 +165,20 @@ SELECT @tbl, v.col, v.kind, v.dtype,
        SUM(CASE WHEN v.d < @floor OR v.p < 195000 OR v.p >= 210000 THEN 1 ELSE 0 END),
        MIN(CASE WHEN v.d >= @floor THEN v.d END),
        MIN(CASE WHEN v.p >= 195000 AND v.p < 210000 THEN v.p END),
-       NULL
+       @note
 FROM ' + QUOTENAME(@schema) + N'.' + QUOTENAME(@table) + N' t WITH (NOLOCK)
-CROSS APPLY (VALUES ' + @values + N') v(col, kind, dtype, d, p)
+CROSS APPLY (VALUES ' + @values + N') v(col, kind, dtype, d, p)' + @where + N'
 GROUP BY v.col, v.kind, v.dtype;';
 
             BEGIN TRY
                 INSERT #results (table_name, column_name, kind, data_type, total_rows,
                                  rows_with_value, rows_placeholder, earliest_date,
                                  earliest_period, note)
-                EXEC sp_executesql @sql, N'@tbl sysname, @floor datetime',
-                                   @tbl = @table, @floor = @date_floor;
+                EXEC sp_executesql @sql, N'@tbl sysname, @floor datetime, @note varchar(400)',
+                                   @tbl = @table, @floor = @date_floor, @note = @filter_note;
                 IF @@ROWCOUNT = 0
-                    INSERT #results (table_name, total_rows, note) VALUES (@table, 0, 'Table is empty');
+                    INSERT #results (table_name, total_rows, note)
+                    VALUES (@table, 0, 'No rows for clients ' + @clients);
             END TRY
             BEGIN CATCH
                 INSERT #results (table_name, note) VALUES (@table, 'Error: ' + LEFT(ERROR_MESSAGE(), 380));
@@ -160,7 +186,7 @@ GROUP BY v.col, v.kind, v.dtype;';
         END
     END
 
-    FETCH NEXT FROM tbl INTO @table, @schema;
+    FETCH NEXT FROM tbl INTO @table, @schema, @clients;
 END
 
 CLOSE tbl;
@@ -169,6 +195,7 @@ DEALLOCATE tbl;
 -- Result 1: summary, one row per table (paste into the ARDP sheet)
 SELECT  t.ardp_refs,
         t.table_name,
+        t.clients                                                                 AS client_filter,
         MAX(r.total_rows)                                                         AS total_rows,
         CAST(MIN(CASE WHEN r.kind = 'business' THEN r.earliest_date END) AS date) AS earliest_transaction_date,
         MIN(CASE WHEN r.kind = 'period' THEN r.earliest_period END)               AS earliest_period_yyyypp,
@@ -176,7 +203,7 @@ SELECT  t.ardp_refs,
         MAX(r.note)                                                               AS note
 FROM #tables t
 LEFT JOIN #results r ON r.table_name = t.table_name
-GROUP BY t.seq, t.ardp_refs, t.table_name
+GROUP BY t.seq, t.ardp_refs, t.table_name, t.clients
 ORDER BY t.seq;
 
 -- Result 2: detail, one row per table/column
