@@ -18,8 +18,8 @@ Versioned data run:
     When a version (e.g. v2) is supplied, the loader looks for files named
     customer_master_HOL_v2.csv etc. before falling back to the standard name —
     same mechanism as `python run_dashboard.py customers v2`. Tracker/evidence
-    filenames are unchanged, so point --port/output elsewhere if you need to
-    keep the v1 export around for comparison.
+    filenames get a _v2 suffix (e.g. assets_tracker_HOC_v2.xlsx), so the v1
+    export is kept alongside for comparison.
 
 Tracker saved to:  trackers/<tab>_tracker_<HOUSE>.xlsx  (same as generate_tracker.py)
 Evidence saved to: trackers/evidence/<HOUSE>_<Dimension>_<CHECK_ID>.xlsx
@@ -131,6 +131,12 @@ def _write_tracker(out_df: pd.DataFrame, out_path: str) -> None:
         ws.freeze_panes = 'A2'
 
 
+def _version_suffix() -> str:
+    """'_v2' etc. for a versioned run, so its files don't overwrite the plain run's."""
+    v = os.environ.get('DASHBOARD_VERSION', '').strip()
+    return f'_{v}' if v else ''
+
+
 def make_tracker(tab_key: str, house: str, dq_results: pd.DataFrame, out_dir: str) -> None:
     scope_ids = SCOPE_CONFIG[SCOPE_KEY[tab_key]]['scope_ids']
 
@@ -170,7 +176,7 @@ def make_tracker(tab_key: str, house: str, dq_results: pd.DataFrame, out_dir: st
         })
 
     out_df  = pd.DataFrame(rows)
-    out_path = os.path.join(out_dir, f"{tab_key}_tracker_{house}.xlsx")
+    out_path = os.path.join(out_dir, f"{tab_key}_tracker_{house}{_version_suffix()}.xlsx")
     _write_tracker(out_df, out_path)
     print(f"  Tracker saved: {out_path}  ({len(out_df)} checks with failures)")
 
@@ -206,7 +212,7 @@ def _style_evidence_sheet(ws, df: pd.DataFrame) -> None:
 
 
 def _safe_filename(house: str, dimension: str, check_id: str) -> str:
-    return f"{house}_{dimension}_{check_id}.xlsx"
+    return f"{house}_{dimension}_{check_id}{_version_suffix()}.xlsx"
 
 
 def export_evidence(tab_key: str, house: str, dq_results: pd.DataFrame,
@@ -222,6 +228,10 @@ def export_evidence(tab_key: str, house: str, dq_results: pd.DataFrame,
     if failing_checks.empty:
         print(f"  No failing checks — no evidence files to write.")
         return
+
+    # HoC asset team review counts, shown on Check Info when the register applies
+    review = frames.get('asset_review')
+    show_review = review is not None and not review.empty and 'accepted' in failing_checks.columns
 
     written = 0
     for _, row in failing_checks.iterrows():
@@ -249,6 +259,14 @@ def export_evidence(tab_key: str, house: str, dq_results: pd.DataFrame,
                 ['Severity',       row['severity']],
                 ['RAG',            row['rag']],
                 ['Failing Records', int(row['failing'])],
+            ]
+            if show_review:
+                meta_rows += [
+                    ['Accepted by Asset Team',    int(row.get('accepted', 0))],
+                    ['Open Failing',              int(row.get('open_failing', row['failing']))],
+                    ['Cleared but Still Failing', int(row.get('cleared_failing', 0))],
+                ]
+            meta_rows += [
                 ['Total Assessed', int(row['total'])],
                 ['Error Rate',     f"{row['error_rate']:.1f}%"],
                 ['House',          house],
